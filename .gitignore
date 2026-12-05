@@ -1,0 +1,21 @@
+# Local original disc inputs
+/assets/disc/
+
+# Generated builds and local working files
+/build/
+/work/
+__pycache__/
+
+# Local references and artwork awaiting publication review
+/.win11-tools/
+/assets/artwork/Approved Stills/*
+!/assets/artwork/Approved Stills/.gitkeep
+
+# Local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

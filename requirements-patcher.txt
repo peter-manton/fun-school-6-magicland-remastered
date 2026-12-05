@@ -1,0 +1,2 @@
+Pillow
+pycdlib==1.22.0
