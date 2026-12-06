@@ -62,8 +62,10 @@ Actions are pinned to full upstream commit SHAs with version comments. Check
 upstream tags and security advisories before updating those pins.
 
 - Windows/Python 3.10 and Ubuntu/Python 3.13 run standard-library `unittest`
-  tests plus Python compilation. Tests generate synthetic sector/CUE inputs
-  and mock only renderer compilation for the unit-level package checks.
+  tests plus Python compilation. Tests generate synthetic disc and game assets,
+  exercise the patcher's install boundary, and validate the release ZIP.
+- Pull requests that touch renderer or patcher build inputs also run the x86
+  MinGW build and extracted-ZIP smoke test through `.github/workflows/renderer.yml`.
 - Ubuntu runs all configured pre-commit file hooks, including Ruff and upstream
   detect-secrets with offline `--no-verify`, without a secret baseline. The
   commit-message hook is not a CI file check. Secret scanning covers the
@@ -89,6 +91,9 @@ with the documented MinGW prerequisites, then set
 `$env:MAGICLAND_PACKAGE = 'build/releases/Magicland-HD-Patcher.zip'` and rerun
 the unit tests. Without that variable, the real-ZIP extraction/CLI smoke test
 is explicitly skipped. Neither test mode installs or launches the game.
+See [REGRESSION_CHECKS.md](REGRESSION_CHECKS.md) for the opt-in real-disc
+installation check, automated Windows gameplay smoke test, and one local
+entry point for running them.
 
 `.github/workflows/release.yml` builds only after all reusable CI jobs pass.
 Ubuntu installs `make`, `gcc-mingw-w64-i686`, and `binutils-mingw-w64-i686` via
