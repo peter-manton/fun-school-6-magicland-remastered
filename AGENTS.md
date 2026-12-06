@@ -57,6 +57,7 @@
 
 ## Maintain these instructions
 
+- Keep documentation succinct, including `AGENTS.md`. Keep `README.md` focused on the project overview, essential setup and play instructions, and current limitations; link to detailed documentation instead of duplicating it. Remove repetition while preserving prerequisites, warnings, and accurate commands.
 - Follow [CODE_QUALITY.md](CODE_QUALITY.md) for repository Git hooks and use scoped Conventional Commits subjects (`type(scope): subject`). Use the pinned upstream detect-secrets and conventional-pre-commit hooks rather than custom validation scripts; secret scanning stays offline with `--no-verify` and no baseline.
 - Give every merge request (pull request) an Angular-style title with a scope, using `type(scope): subject`. Ensure the resulting commit preserves the appropriate release type and scope.
 - Semantic-release is configured in `.releaserc.json` and triggered by merges into `main`. Preserve scoped Conventional Commit subjects when squash-merging: features release minor, breaking changes major, and all other supported types (including docs, CI, and maintenance) patch. Keep every supported type visible in release notes. Closely spaced merges may be grouped by workflow concurrency and stale-head checks. Do not publish to npm or add generated release commits.
