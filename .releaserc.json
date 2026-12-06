@@ -1,0 +1,50 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "preset": "conventionalcommits",
+        "releaseRules": [
+          {"breaking": true, "release": "major"},
+          {"type": "feat", "release": "minor"},
+          {"type": "*", "release": "patch"}
+        ]
+      }
+    ],
+    [
+      "@semantic-release/release-notes-generator",
+      {
+        "preset": "conventionalcommits",
+        "presetConfig": {
+          "types": [
+            {"type": "feat", "section": "Features"},
+            {"type": "fix", "section": "Bug Fixes"},
+            {"type": "perf", "section": "Performance"},
+            {"type": "revert", "section": "Reverts"},
+            {"type": "build", "section": "Build"},
+            {"type": "chore", "section": "Maintenance"},
+            {"type": "ci", "section": "CI"},
+            {"type": "docs", "section": "Documentation"},
+            {"type": "refactor", "section": "Refactoring"},
+            {"type": "style", "section": "Style"},
+            {"type": "test", "section": "Tests"}
+          ]
+        }
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          {"path": "release/Magicland-HD-Patcher.zip", "label": "Magicland HD Patcher"},
+          {"path": "release/SHA256SUMS", "label": "SHA-256 checksums"}
+        ],
+        "successCommentCondition": false,
+        "failCommentCondition": false,
+        "releasedLabels": false
+      }
+    ]
+  ]
+}

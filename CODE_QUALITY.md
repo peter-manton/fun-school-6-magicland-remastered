@@ -55,11 +55,13 @@ unstaged edits while checking staged changes.
 ## GitHub Actions
 
 `.github/workflows/ci.yml` runs on branch pushes and pull requests and is reused
-by the tag-release workflow. It uses no repository secrets and has only
+by the main-branch release workflow. It uses no repository secrets and has only
 `contents: read`; fork pull requests run through `pull_request`, not the
 privileged `pull_request_target` event. Checkout does not persist credentials.
 Actions are pinned to full upstream commit SHAs with version comments. Check
 upstream tags and security advisories before updating those pins.
+The GitHub repository uses SHA-256 Git objects; every checkout initializes with
+`GIT_DEFAULT_HASH: sha256`, including newly added jobs.
 
 - Windows/Python 3.10 and Ubuntu/Python 3.13 run standard-library `unittest`
   tests plus Python compilation. Tests generate synthetic disc and game assets,
@@ -75,6 +77,20 @@ upstream tags and security advisories before updating those pins.
   and audit errors fail CI. It does not scan the game, C renderer, OS packages,
   toolchain, or downloaded compatibility binaries for vulnerabilities. Those
   downloads retain their existing hash checks; hashes are not security audits.
+- Node.js 26.13 runs the release-policy tests against the actual semantic-release
+  analyzer and notes generator, including maintenance-only and breaking-change
+  releases. `npm ci --ignore-scripts` installs the locked developer tooling;
+  `npm audit` checks its dependency tree. These checks do not publish anything.
+
+The release entry point uses the official `@semantic-release/core` engine with
+three explicit plugins. It refuses publication outside a GitHub Actions push to
+the tested `main` SHA; `npm run release -- --dry-run` is the only supported local
+release mode and never creates tags or uploads assets. `.npmrc` disables automatic
+peer installation because plugins still declare the full `semantic-release` CLI
+as their host. That CLI bundles an unused npm publisher with vulnerable npm
+dependencies. This avoids installing that chain rather than suppressing audit
+findings. Peer compatibility is covered by the pinned versions and pipeline tests;
+recheck it when upgrading the release engine or plugins.
 
 Run the equivalent Python tests locally after installing patcher requirements:
 
@@ -86,6 +102,14 @@ python -m pre_commit run --all-files --show-diff-on-failure
 python -m pip_audit -r requirements-patcher.txt -r requirements-dev.txt --strict
 ```
 
+For release-tooling changes, also use Node.js 26.13 or newer:
+
+```powershell
+npm ci --ignore-scripts
+npm run test:release
+npm audit
+```
+
 To additionally check a real compiled ZIP, run `python scripts/package_patcher.py`
 with the documented MinGW prerequisites, then set
 `$env:MAGICLAND_PACKAGE = 'build/releases/Magicland-HD-Patcher.zip'` and rerun
@@ -95,24 +119,51 @@ See [REGRESSION_CHECKS.md](REGRESSION_CHECKS.md) for the opt-in real-disc
 installation check, automated Windows gameplay smoke test, and one local
 entry point for running them.
 
-`.github/workflows/release.yml` builds only after all reusable CI jobs pass.
+`.github/workflows/release.yml` runs on pushes to `main`, including PR merges,
+not on tags. It builds only after all reusable CI jobs pass.
 Ubuntu installs `make`, `gcc-mingw-w64-i686`, and `binutils-mingw-w64-i686` via
 APT, and downloads the hash-pinned cnc-ddraw source. No disc inputs or game
 installation are required. The separate publish job downloads only this run's
-validated artifact, checks its ZIP checksum, and uses the runner's `gh` CLI.
-Only that job receives `contents: write`; it does not check out or execute
-repository code. It creates a release for the existing tag with `--verify-tag`
-and does not overwrite an existing release. Rerunning after publication will
-therefore fail safely instead of silently replacing assets.
+validated artifact, requires both release files, and checks its ZIP checksum.
+Only that job receives `contents: write`. It checks out the tested SHA with full
+history/tags and attaches `main` at that SHA, not at a newer untested commit.
+It executes the reviewed release configuration and locked Node dependencies,
+but does not run packaging or npm lifecycle scripts. Checkout credentials remain
+disabled; `GITHUB_TOKEN` is exposed only to the semantic-release step.
 
-The runner images, APT packages, Python dependency resolution (Pillow is
-currently unpinned), and runner-provided `gh` are not fully pinned. Builds are
+`.releaserc.json` releases only `main`, generates `v${version}` tags and GitHub
+release notes, and uploads only the patcher ZIP and `SHA256SUMS`. It does not
+publish to npm, commit generated changelogs, or modify the tooling manifest's
+placeholder version. PR/issue comments, labels, and failure issues are disabled
+so no issue or pull-request write permissions are needed. Features release a
+minor version, breaking changes a major, and all other Conventional Commit types
+a patch, including developer-only changes. Notes include all supported types.
+The first release without a recognized previous tag is `v1.0.0`.
+
+Use scoped Conventional Commit PR titles and squash-merge to retain those
+subjects in `main`. With merge/rebase instead, every landed commit must preserve
+the intended release meaning; semantic-release does not read the PR title as a
+separate version input. Protect `main` against direct pushes to require reviewed
+merges. Releases are serialized without cancelling active runs. GitHub can replace
+pending runs, and semantic-release skips outdated branch heads, so rapid merges
+may be combined into the next tested release rather than each getting a version.
+
+A completed release rerun has no new commits to release and does not overwrite
+existing assets. A failure after tag creation can leave a tag or draft release
+without all assets; rerunning semantic-release is not a repair mechanism. Inspect
+the failed run and use its retained, checksum-verified artifact to finish that
+same release manually with `gh`, reviewing the target tag and files first. Do not
+automatically delete or move release tags, or upload a rebuild from a newer SHA.
+
+The runner images, APT packages, and Python dependency resolution (Pillow is
+currently unpinned) are not fully pinned. Builds are
 not bit-for-bit reproducible or code-signed, and Actions checks do not replace
 Windows 11 installation, audio, rendering, and gameplay verification with a
 legitimate disc. Repository Actions policy must allow the pinned actions and
-the publish job's write token. Protect `v*` tags with a ruleset; no workflow can
-make unreviewed tagged source safe. See [README.md](README.md#automated-releases)
-for the release tag and asset contract.
+the publish job's write token. Protect `main` and `v*` tags with rulesets that
+permit the release identity's required tag and Git-note writes. The built-in token
+does not trigger other tag/release workflows; all publication happens here.
+See [README.md](README.md#automated-releases) for the version and asset contract.
 
 ## Commit messages
 

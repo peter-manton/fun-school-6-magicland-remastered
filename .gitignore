@@ -5,6 +5,7 @@
 /build/
 /work/
 __pycache__/
+node_modules/
 
 # Local references and artwork awaiting publication review
 /.win11-tools/
