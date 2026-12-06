@@ -85,13 +85,31 @@ GitHub Actions runs disc-free tests on Windows (Python 3.10) and Linux
 vulnerability audit on branch pushes and pull requests. See
 [Code quality](CODE_QUALITY.md#github-actions) for scope and local commands.
 
-Pushing a tag such as `v0.1.0` runs the same checks, cross-compiles the x86
-Windows renderer on Ubuntu, and publishes `Magicland-HD-Patcher.zip` and
-`SHA256SUMS` as GitHub Release assets. Use `vMAJOR.MINOR.PATCH` or a suffix such
-as `v0.1.0-rc.1`; suffixed tags create prereleases. Other `v*` tag formats fail
-validation rather than publish. Release tags must point to a commit containing
-both workflows and their tests. Protect release tags with a GitHub ruleset and
-only tag reviewed commits; creating a matching tag authorizes publication.
+Merging a pull request into `main` starts the release workflow. After the same
+checks pass, it cross-compiles the x86 Windows renderer on Ubuntu and validates
+the patcher. Semantic-release then calculates the next version, creates its
+`vMAJOR.MINOR.PATCH` tag and release notes, and publishes
+`Magicland-HD-Patcher.zip` and `SHA256SUMS` as GitHub Release assets. Creating
+or pushing a tag no longer starts a release. No npm package is published.
+
+Use a scoped Conventional Commit PR title, such as
+`fix(renderer): align the castle pointer`, and squash-merge so the resulting
+commit preserves that title. `feat` produces a minor release; `!` or a
+`BREAKING CHANGE:` footer produces a major release. All other supported types,
+including `docs`, `ci`, `chore`, and `test`, produce a patch release. With no
+previous release tag, semantic-release starts at `v1.0.0`; subsequent releases
+use the existing version history. It reads landed commits, not PR titles, so
+non-conventional commit messages alone cannot produce a release. Closely spaced
+merges can be grouped into the next release while earlier runs are building.
+
+Protect `main` with required review/checks and disable direct pushes if releases
+must come only from merged PRs. The workflow uses the built-in `GITHUB_TOKEN`;
+repository rules must allow its publish job to create release tags and Git
+notes. No personal access token or npm token is needed. Release tooling is
+locked in `package-lock.json`; Node.js 26.13 or newer is only needed for its
+local checks, not for playing or installing the game. See
+[Code quality](CODE_QUALITY.md#github-actions) for publication safeguards and
+failed-publication recovery.
 
 The release does **not** run `build_magicland.py` or `install_hd_castle.py` as
 installers. Packaging calls only the renderer builder, using the SHA-256-checked
