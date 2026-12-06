@@ -125,8 +125,11 @@ Ubuntu installs `make`, `gcc-mingw-w64-i686`, and `binutils-mingw-w64-i686` via
 APT, and downloads the hash-pinned cnc-ddraw source. No disc inputs or game
 installation are required. The separate publish job downloads only this run's
 validated artifact, requires both release files, and checks its ZIP checksum.
-Only that job receives `contents: write`. It checks out the tested SHA with full
-history/tags and attaches `main` at that SHA, not at a newer untested commit.
+Only that job receives `contents: write`. It uses checkout's default event ref
+and commit with full history/tags, then verifies `HEAD` matches `GITHUB_SHA` and
+the attached branch is `main`, not a newer untested commit. Do not pass the raw
+SHA-256 hash through checkout v4's `ref` input: its explicit-hash detection only
+recognizes SHA-1, so it treats the 64-character value as a branch or tag name.
 It executes the reviewed release configuration and locked Node dependencies,
 but does not run packaging or npm lifecycle scripts. Checkout credentials remain
 disabled; `GITHUB_TOKEN` is exposed only to the semantic-release step.

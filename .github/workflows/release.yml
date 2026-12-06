@@ -63,11 +63,12 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Keep publication on the tested commit
-        run: git switch --create main "$GITHUB_SHA"
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git branch --show-current)" = main
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '26.13.0'

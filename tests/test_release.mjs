@@ -94,10 +94,12 @@ test("all CI and release checkouts initialize SHA-256 repositories", async () =>
 test("publish retains the tested SHA and full history without checkout credentials", () => {
   const steps = workflow.jobs.publish.steps;
   const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
-  assert.equal(checkout.with.ref, "${{ github.sha }}");
+  assert.equal(checkout.with.ref, undefined, "use the event ref/SHA; checkout v4 treats explicit SHA-256 hashes as branch names");
   assert.equal(checkout.with["fetch-depth"], 0);
   assert.equal(checkout.with["persist-credentials"], false);
-  assert.ok(steps.some((step) => step.run === 'git switch --create main "$GITHUB_SHA"'));
+  const testedCommit = steps.find((step) => step.name === "Keep publication on the tested commit");
+  assert.match(testedCommit.run, /test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"/);
+  assert.match(testedCommit.run, /test "\$\(git branch --show-current\)" = main/);
   const publication = steps.find((step) => step.run === "npm run release");
   assert.deepEqual(publication.env, { GITHUB_TOKEN: "${{ github.token }}" });
   const verification = steps.find((step) => step.run?.includes("sha256sum --check --strict SHA256SUMS"));
