@@ -57,10 +57,17 @@ book. The original foreground remains centered at 4:3, including the door's
 click target. The original Magicland pointer can travel across the whole
 widescreen castle, including the side areas. The activity book's parchment
 gets subtle shading and grain at display resolution. Its buttons, labels,
-and animations use the disc artwork. The intro, ending, and activities use
-the original graphics and framing with xBRZ where OpenGL supports it.
+and animations use the disc artwork.
 
-In a source checkout, after a clean developer build, install the castle and book with
+## Widescreen Music
+
+Music's main activity screens extend the parchment and stone wall to fill a
+16:9 display. The original tiles, shelves, and controls stay in their 4:3 play
+area. Standalone animations and screens with different backgrounds use their
+original framing, as do the intro, ending, and other four activities. Original
+graphics use xBRZ where OpenGL supports it.
+
+In a source checkout, after a clean developer build, install the castle, book, and Music widescreen renderer with
 `python scripts/install_hd_castle.py`. This step requires Pillow and an x86 MinGW
 toolchain with `make` and `windres`. The script also recognizes the portable
 w64devkit toolchain at `work/cache/toolchain/w64devkit/bin`.
@@ -68,7 +75,8 @@ Close Magicland before running the installer.
 
 Run `python scripts/package_patcher.py` with the same build dependencies to create
 `build/releases/Magicland-HD-Patcher.zip`. The ZIP includes the supplied castle art,
-patcher scripts, and renderer. Each player supplies the original disc image.
+patcher scripts, and renderer. The installer prepares the Music extensions from
+the original disc graphics supplied by each player.
 
 ### Automated releases
 
