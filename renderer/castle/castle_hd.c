@@ -1,4 +1,5 @@
 /* Castle entrance background for the Magicland OpenGL wrapper. */
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <windows.h>
@@ -18,7 +19,7 @@ static BYTE original[WIDTH * HEIGHT];
 static BYTE palette[PALETTE_SIZE];
 static GLuint program;
 static GLuint background_reference, widescreen_art, cursor_sprite, book_paper;
-static GLint legacy_fraction, image_fraction, margin_cursor;
+static GLint legacy_fraction, image_fraction, margin_cursor, extend_smoke;
 static unsigned art_width;
 static BOOL attempted;
 static volatile LONG mouse_padding;
@@ -53,7 +54,7 @@ void castle_hd_update_pointer(int padding)
     }
 }
 
-static BOOL castle_hd_get_pointer(int padding, POINT *position)
+BOOL castle_hd_get_pointer(int padding, POINT *position)
 {
     if (!padding || !g_mouse_locked || !real_GetCursorPos(position) ||
         !real_ScreenToClient(g_ddraw.hwnd, position))
@@ -92,19 +93,26 @@ static BOOL read_reference(const char *path)
     return valid;
 }
 
-static BOOL read_cursor(const char *path, BYTE *pixels)
+BOOL castle_hd_read_cursor(const char *path, unsigned sprite, unsigned width, unsigned height, BYTE *pixels)
 {
-    /* Magic.exe reads sprite 0's pixels at record offset 26. The record
-       length also includes two trailing bytes after the pixel rows. */
+    /* The MSD records include their own length and two bytes after the pixels. */
     FILE *file = fopen(path, "rb");
     if (!file)
         return FALSE;
+    BOOL valid = fseek(file, FIRST_SPRITE_OFFSET, SEEK_SET) == 0;
     BYTE header[SPRITE_HEADER_SIZE];
-    BOOL valid = fseek(file, FIRST_SPRITE_OFFSET, SEEK_SET) == 0 &&
-                 fread(header, 1, sizeof(header), file) == sizeof(header) &&
-                 header[8] == CURSOR_WIDTH && header[9] == 0 &&
-                 header[10] == CURSOR_HEIGHT && header[11] == 0 &&
-                 fread(pixels, 1, CURSOR_WIDTH * CURSOR_HEIGHT, file) == CURSOR_WIDTH * CURSOR_HEIGHT;
+    for (unsigned i = 0; valid && i <= sprite; ++i)
+    {
+        valid = fread(header, 1, sizeof(header), file) == sizeof(header);
+        if (!valid || i == sprite)
+            break;
+        unsigned length = header[0] | header[1] << 8 | header[2] << 16 | (unsigned)header[3] << 24;
+        valid = length >= sizeof(header) && length <= LONG_MAX &&
+                fseek(file, (long)(length - sizeof(header)), SEEK_CUR) == 0;
+    }
+    valid = valid && (unsigned)(header[8] | header[9] << 8) == width &&
+            (unsigned)(header[10] | header[11] << 8) == height &&
+            fread(pixels, 1, width * height, file) == width * height;
     fclose(file);
     return valid;
 }
@@ -148,7 +156,7 @@ void castle_hd_init(void)
         return;
     BYTE hand[CURSOR_WIDTH * CURSOR_HEIGHT];
     length = snprintf(path, sizeof(path), "%sFS6MENU\\GFX\\CURSORS.MSD", g_config.dll_path);
-    if (length < 0 || length >= sizeof(path) || !read_cursor(path, hand))
+    if (length < 0 || length >= sizeof(path) || !castle_hd_read_cursor(path, 0, CURSOR_WIDTH, CURSOR_HEIGHT, hand))
         return;
     length = snprintf(path, sizeof(path), "%sHD\\CastleEntranceWide.png", g_config.dll_path);
     if (length < 0 || length >= sizeof(path))
@@ -174,7 +182,7 @@ void castle_hd_init(void)
         "#version 130\n"
         "in vec2 uv;\n"
         "uniform sampler2D liveIndices, originalIndices, art, cursorSprite, livePalette, bookPaper;\n"
-        "uniform bool hasBookPaper;\n"
+        "uniform bool hasBookPaper, extendSmoke;\n"
         "uniform float legacyFraction, imageFraction;\n"
         "uniform vec2 marginCursor;\n"
         "out vec4 color;\n"
@@ -184,6 +192,40 @@ void castle_hd_init(void)
         "  int index = int(round(255.0*texelFetch(liveIndices,p,0).r));\n"
         "  vec3 live = texelFetch(livePalette,ivec2(index,0),0).rgb;\n"
         "  return all(lessThan(abs(live-base.rgb),vec3(0.005)));\n"
+        "}\n"
+        /* The startup FLC uses indices 228–238 for its smoke. Return
+           premultiplied gray and alpha for filtering across its silhouette. */
+        "vec2 smokePixel(ivec2 p) {\n"
+        "  p = clamp(p,ivec2(0),ivec2(639,479));\n"
+        "  float live = texelFetch(liveIndices,p,0).r;\n"
+        "  int index = int(round(255.0*live));\n"
+        "  if (index < 228 || index > 238 || live == texelFetch(originalIndices,p,0).r)\n"
+        "    return vec2(0);\n"
+        "  return vec2(texelFetch(livePalette,ivec2(index,0),0).r,1);\n"
+        "}\n"
+        "float smokeEdgeAlpha(int x, float y) {\n"
+        "  int row = int(floor(y));\n"
+        "  return mix(smokePixel(ivec2(x,row)).y,smokePixel(ivec2(x,row+1)).y,fract(y));\n"
+        "}\n"
+        /* Stretch the reflected smoke across the side artwork. Its sampled
+           silhouette controls opacity all the way to the display edge. */
+        "vec2 reflectedSmoke(float legacyX) {\n"
+        "  float distance = max(-legacyX,legacyX-1.0)*640.0;\n"
+        "  float reflectedX = distance*0.5-0.5;\n"
+        "  vec2 samplePos = vec2(legacyX < 0.0 ? reflectedX : 639.0-reflectedX,uv.y*480.0-0.5);\n"
+        /* Bend the outline after the seam so narrow wisps stay rounded. */
+        "  float curl = 5.0*smoothstep(0.0,20.0,distance);\n"
+        "  samplePos.y += curl*sin(distance*0.19+samplePos.y*0.055);\n"
+        "  ivec2 p = ivec2(floor(samplePos));\n"
+        "  vec2 f = fract(samplePos);\n"
+        "  vec2 top = mix(smokePixel(p),smokePixel(p+ivec2(1,0)),f.x);\n"
+        "  vec2 bottom = mix(smokePixel(p+ivec2(0,1)),smokePixel(p+ivec2(1,1)),f.x);\n"
+        "  int edge = legacyX < 0.0 ? 0 : 639;\n"
+        "  float spread = min(distance*0.18,2.0);\n"
+        "  float attached = 0.5*smokeEdgeAlpha(edge,samplePos.y)\n"
+        "                 + 0.25*smokeEdgeAlpha(edge,samplePos.y-spread)\n"
+        "                 + 0.25*smokeEdgeAlpha(edge,samplePos.y+spread);\n"
+        "  return mix(top,bottom,f.y)*attached;\n"
         "}\n"
         "void main() {\n"
         "  vec2 cursorPixel = floor((uv - marginCursor) * vec2(640.0/legacyFraction,480.0));\n"
@@ -211,6 +253,10 @@ void castle_hd_init(void)
         "    }\n"
         "  }\n"
         "  color = texture(art, vec2(0.5 + (uv.x - 0.5) * imageFraction, uv.y));\n"
+        "  if (extendSmoke && (legacyX < 0.0 || legacyX >= 1.0)) {\n"
+        "    vec2 smoke = reflectedSmoke(legacyX);\n"
+        "    color.rgb = vec3(smoke.x) + (1.0-smoke.y)*color.rgb;\n"
+        "  }\n"
         "}\n";
     program = oglu_build_program(vertex, fragment, wglCreateContextAttribsARB != NULL);
     if (program)
@@ -235,14 +281,29 @@ void castle_hd_init(void)
         legacy_fraction = glGetUniformLocation(program, "legacyFraction");
         image_fraction = glGetUniformLocation(program, "imageFraction");
         margin_cursor = glGetUniformLocation(program, "marginCursor");
+        extend_smoke = glGetUniformLocation(program, "extendSmoke");
         art_width = width;
         glUseProgram(0);
     }
     free(art);
 }
 
-BOOL castle_hd_matches(const IDirectDrawSurfaceImpl *surface)
+static BOOL matches_background_pixel(const IDirectDrawSurfaceImpl *surface, unsigned x, unsigned y)
 {
+    const BYTE *pixels = surface->surface;
+    BYTE index = original[y * WIDTH + x];
+    if (pixels[y * surface->pitch + x] != index)
+        return FALSE;
+    const RGBQUAD *live = &surface->palette->data_rgb[index];
+    const BYTE *base = &palette[3 * index];
+    return abs(live->rgbRed - base[0]) <= 6 &&
+           abs(live->rgbGreen - base[1]) <= 6 &&
+           abs(live->rgbBlue - base[2]) <= 6;
+}
+
+BOOL castle_hd_matches(const IDirectDrawSurfaceImpl *surface, BOOL *book_smoke)
+{
+    *book_smoke = FALSE;
     if (!program || surface->bpp != 8 || surface->width != WIDTH ||
         surface->height != HEIGHT || !surface->palette || !surface->surface ||
         surface->pitch < WIDTH)
@@ -250,7 +311,6 @@ BOOL castle_hd_matches(const IDirectDrawSurfaceImpl *surface)
 
     /* Sample the exposed background around the book as well as the full scene. */
     unsigned matches = 0, samples = 0;
-    const BYTE *pixels = surface->surface;
     for (unsigned y = 12; y < HEIGHT - 12; y += 24)
     {
         for (unsigned x = 12; x < WIDTH - 12; x += 24)
@@ -258,22 +318,41 @@ BOOL castle_hd_matches(const IDirectDrawSurfaceImpl *surface)
             if (x >= 100 && x < 570 && y >= 54 && y < 446)
                 continue;
             ++samples;
-            BYTE index = original[y * WIDTH + x];
-            if (pixels[y * surface->pitch + x] != index)
-                continue;
-            const RGBQUAD *live = &surface->palette->data_rgb[index];
-            const BYTE *base = &palette[3 * index];
-            if (abs(live->rgbRed - base[0]) <= 6 &&
-                abs(live->rgbGreen - base[1]) <= 6 &&
-                abs(live->rgbBlue - base[2]) <= 6)
+            if (matches_background_pixel(surface, x, y))
                 ++matches;
         }
     }
-    return matches * 100 >= samples * 92;
+    if (matches * 100 >= samples * 92)
+        return TRUE;
+
+    /* Forintro.flc's smoke reaches all four edges. These sample patches
+       remain exposed throughout the animation, including the smoke burst. */
+    static const RECT exposed[] = {
+        {20, 4, 88, 16},
+        {620, 4, WIDTH, 88},
+        {20, 476, 56, HEIGHT},
+    };
+    matches = 0;
+    samples = 0;
+    for (unsigned i = 0; i < sizeof(exposed) / sizeof(exposed[0]); ++i)
+    {
+        for (LONG y = exposed[i].top; y < exposed[i].bottom; y += 8)
+        {
+            for (LONG x = exposed[i].left; x < exposed[i].right; x += 8)
+            {
+                ++samples;
+                if (matches_background_pixel(surface, x, y))
+                    ++matches;
+            }
+        }
+    }
+    /* Allow for the game cursor covering part of a patch. */
+    *book_smoke = matches * 4 >= samples * 3;
+    return *book_smoke;
 }
 
 void castle_hd_draw(GLuint surface_texture, GLuint palette_texture, GLuint vao, int x, int y,
-                    int width, int height, int canvas_width)
+                    int width, int height, int canvas_width, BOOL book_smoke)
 {
     /* Extend the background symmetrically around the original 4:3 viewport. */
     int widescreen_width = (height * 16 + 4) / 9;
@@ -305,6 +384,7 @@ void castle_hd_draw(GLuint surface_texture, GLuint palette_texture, GLuint vao, 
     }
     glUniform1f(legacy_fraction, (GLfloat)width / scene_width);
     glUniform1f(image_fraction, ((GLfloat)scene_width / width) * (2048.0f / art_width));
+    glUniform1i(extend_smoke, book_smoke);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, surface_texture);
     glActiveTexture(GL_TEXTURE1);

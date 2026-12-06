@@ -23,7 +23,8 @@ class PackageTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         for name in (*packager.PATCHER_FILES, "assets/artwork/1.jpg",
-                     "renderer/castle/castle_hd.c", "renderer/castle/castle_hd_pointer.h"):
+                     "renderer/castle/castle_hd.c", "renderer/castle/castle_hd_pointer.h",
+                     "renderer/castle/music_wide.c"):
             destination = self.root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(packager.ROOT / name, destination)
